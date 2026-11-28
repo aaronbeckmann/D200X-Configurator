@@ -1,3 +1,7 @@
+// Release builds have no console window (the agent runs in the background, e.g. from the
+// sign-in entry); started from a terminal it attaches to that console for its output.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! d200x-agent: PC-side agent for the deckd firmware.
 //!
 //! Connects to the deck's vendor HID interface, sends a heartbeat every 2 s,
@@ -8,6 +12,8 @@
 //!   d200x-agent                 run (reconnects forever)
 //!   d200x-agent icon <mdi-name> <#rrggbb> <out.png>
 //!   d200x-agent entities [filter]      list Home Assistant entities
+//!   d200x-agent monitors               list monitors (ids for the system monitor op)
+//!   d200x-agent autostart [on|off]     start the agent (only) at Windows sign-in
 //!
 //! 127.0.0.1:8898 answers every connection with a JSON snapshot of all states (no secrets) for
 //! the configurator's state explorer.
@@ -116,6 +122,7 @@ impl Plugins {
         if self.media.is_some() {
             names.extend(media::STATES.map(str::to_string));
         }
+        names.extend(self.fg.info_names().into_iter().filter(|n| n.starts_with("system:monitor:")));
         names.extend(self.ha.iter().flat_map(|h| h.state_names()));
         names.extend(self.obs.iter().flat_map(|o| o.state_names()));
         names.extend(self.spotify.iter().flat_map(|s| s.state_names()));
@@ -173,7 +180,17 @@ fn first_instance() -> bool {
     true
 }
 
+/// Without a console of its own (release build), print to the terminal that started us, if any.
+fn attach_console() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() {
+    attach_console();
     let args: Vec<String> = std::env::args().collect();
     let cfg = config::load();
     let _ = std::fs::create_dir_all(config::config_dir());
@@ -187,6 +204,36 @@ fn main() {
             let png = deck_icons::render_mdi(name, color, deck_icons::DEFAULT_SIZE).expect("render");
             std::fs::write(out, &png).expect("write");
             println!("wrote {out} ({} bytes)", png.len());
+            return;
+        }
+        Some("monitors") => {
+            match d200x_core::monitors::list() {
+                Ok(v) => {
+                    for (i, m) in v.iter().enumerate() {
+                        println!("{}  {}  {}{}  {}", i + 1, m.id, if m.active { "on " } else { "off" }, if m.primary { " primary" } else { "" }, m.name);
+                    }
+                }
+                Err(e) => eprintln!("{e}"),
+            }
+            return;
+        }
+        Some("autostart") => {
+            use d200x_core::autostart;
+            let r = match args.get(2).map(String::as_str) {
+                Some("on") => std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| autostart::enable(&exe)),
+                Some("off") => autostart::disable(),
+                None => Ok(()),
+                Some(other) => Err(anyhow::anyhow!("autostart: expected on or off, got {other}")),
+            };
+            if let Err(e) = r {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            match autostart::command() {
+                Some(c) if autostart::is_legacy(&c) => println!("autostart: on, through the configurator ({c}); `d200x-agent autostart on` starts the agent directly"),
+                Some(c) => println!("autostart: on ({c})"),
+                None => println!("autostart: off"),
+            }
             return;
         }
         Some("entities") => {

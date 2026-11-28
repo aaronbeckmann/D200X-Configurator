@@ -105,6 +105,7 @@ pub const PLUGINS: [Plugin; 7] = [
             doc("system:host", "computer name", &[]),
             doc("system:battery", "battery charge, percent (laptops)", &[]),
             doc("system:charging", "on mains power (laptops)", BOOL),
+            doc("system:monitor:<id>", "monitor is part of the desktop", &["on", "off"]),
         ],
     },
     Plugin {

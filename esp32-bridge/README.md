@@ -14,7 +14,7 @@ Without the mod everything runs through the PC agent as before. The configurator
 
 ## What stays on the PC
 
-Plugins that need the PC itself: `system` (open programs, pages that follow the focused app), `media` (Windows media session), `discord` (Discord's local RPC pipe; there is no network API for your own client's mute/deafen) and `agentdeck`. Only the PC agent offers them, so deckd routes them over USB. The configurator can start the agent at Windows sign-in (top bar, "autostart").
+Plugins that need the PC itself: `system` (open programs, pages that follow the focused app), `media` (Windows media session), `discord` (Discord's local RPC pipe; there is no network API for your own client's mute/deafen) and `agentdeck`. Only the PC agent offers them, so deckd routes them over USB. The agent can start on its own at Windows sign-in, without the configurator: top bar "start at sign-in" in the configurator, or `d200x-agent autostart on`.
 
 ## Files
 

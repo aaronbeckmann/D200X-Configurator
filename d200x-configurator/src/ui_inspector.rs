@@ -1135,7 +1135,7 @@ pub fn action_editor(ui: &mut egui::Ui, ctx: &egui::Context, id: &str, a: &mut A
                 });
                 ui.label("Op");
                 let ops: &[&str] = match plugin.as_str() {
-                    "system" => &["url", "open", "close", "media"],
+                    "system" => &["url", "open", "close", "media", "monitor"],
                     "media" => &["play_pause", "next", "prev", "stop"],
                     "obs" => &["scene", "record_toggle", "stream_toggle", "mute_toggle", "source_visible", "virtualcam_toggle", "replay_save", "studio_toggle", "transition"],
                     "spotify" => &["play_pause", "next", "prev", "shuffle_toggle", "repeat_cycle", "like_toggle", "volume", "volume_set", "play"],
@@ -1150,7 +1150,7 @@ pub fn action_editor(ui: &mut egui::Ui, ctx: &egui::Context, id: &str, a: &mut A
                     }
                 });
             });
-            let help = if plugin == "homeassistant" { "toggle on an automation enables or disables it; trigger runs it now. input_boolean: toggle / turn_on / turn_off." } else { "The library tabs below fill this in for you." };
+            let help = if plugin == "homeassistant" { "toggle on an automation enables or disables it; trigger runs it now. input_boolean: toggle / turn_on / turn_off." } else if plugin == "system" && op == "monitor" { "{\"monitor\": id, name or number, \"state\": \"toggle\" | \"on\" | \"off\"}. Ids: System tab of the library, or d200x-agent monitors." } else { "The library tabs below fill this in for you." };
             ui.label("Arguments (JSON)").on_hover_cursor(egui::CursorIcon::Help).on_hover_text(help);
             let mut s = serde_json::to_string(args).unwrap_or_default();
             if ui.add(egui::TextEdit::singleline(&mut s).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace)).changed() {

@@ -89,6 +89,8 @@ pub struct App {
     pub agent_autostart: bool,
     /// Running applications with a window (refreshed on demand in a background thread).
     pub running_apps: Arc<Mutex<Vec<String>>>,
+    /// Connected monitors for the System tab (read when the tab is first shown, or on Refresh).
+    pub monitors: Option<Result<Vec<d200x_core::monitors::Monitor>, String>>,
     // plugin data
     pub ha_entities: Vec<ha::Entity>,
     pub ha_filter: String,
@@ -203,8 +205,12 @@ impl App {
             calibrating: false,
             agent_cfg: ha::load_agent_config(),
             agent_running: Arc::new(AtomicBool::new(false)),
-            agent_autostart: autostart_enabled(),
+            agent_autostart: {
+                migrate_autostart();
+                autostart_enabled()
+            },
             running_apps: Arc::new(Mutex::new(Vec::new())),
+            monitors: None,
             ha_entities: Vec::new(),
             ha_filter: String::new(),
             ha_domain: "all".into(),
@@ -763,40 +769,27 @@ pub fn agent_process_running() -> bool {
     false
 }
 
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "D200X Agent";
-
-fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
-    let mut c = std::process::Command::new("reg");
-    c.args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
-    c.output()
-}
-
 /// Is the agent started at Windows sign-in (the Run entry exists)?
 pub fn autostart_enabled() -> bool {
-    reg(&["query", RUN_KEY, "/v", RUN_VALUE]).map(|o| o.status.success()).unwrap_or(false)
+    d200x_core::autostart::enabled()
 }
 
-/// Add or remove the sign-in entry. It runs this configurator with `--start-agent`, which starts
-/// the agent without a console window and exits (the agent itself is a console program).
+/// Add or remove the sign-in entry. It starts d200x-agent.exe directly (a windowless program),
+/// so only the agent runs at sign-in, not the configurator.
 pub fn set_autostart(on: bool) -> Result<(), String> {
-    let out = if on {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let cmd = format!("\"{}\" --start-agent", exe.display());
-        reg(&["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &cmd, "/f"])
+    if on {
+        let agent = agent_exe().ok_or("d200x-agent.exe not found next to the configurator")?;
+        d200x_core::autostart::enable(&agent).map_err(|e| e.to_string())
     } else {
-        reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"])
+        d200x_core::autostart::disable().map_err(|e| e.to_string())
     }
-    .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+}
+
+/// Entries written by older configurators start the agent through this program
+/// (`--start-agent`): point them at the agent itself.
+pub fn migrate_autostart() {
+    if d200x_core::autostart::command().is_some_and(|c| d200x_core::autostart::is_legacy(&c)) {
+        let _ = set_autostart(true);
     }
 }
 

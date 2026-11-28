@@ -1,5 +1,7 @@
 //! `system` plugin: things only the PC can do.
-//! ops: open {path, args?}, url {url}, close {process}, media {key}, text? (no: deck does typing)
+//! ops: open {path, args?}, url {url}, close {process}, media {key},
+//! monitor {monitor, state: "toggle"|"on"|"off"} (attach / detach one display).
+//! States: also `system:monitor:<id>` = on / off for every connected monitor.
 
 use anyhow::{anyhow, Result};
 use serde_json::Value;
@@ -72,6 +74,10 @@ impl Foreground {
     pub fn take_changed(&self) -> bool {
         std::mem::replace(&mut *self.changed.lock().unwrap(), false)
     }
+    /// Names of the sampled info states that exist right now (includes one per monitor).
+    pub fn info_names(&self) -> Vec<String> {
+        self.info.lock().unwrap().keys().cloned().collect()
+    }
     pub fn resolve(&self, name: &str) -> Option<String> {
         match name {
             "system:app" => Some(self.app.lock().unwrap().clone()),
@@ -139,7 +145,9 @@ pub fn run(op: &str, args: &Value) -> Result<()> {
             }
             #[cfg(windows)]
             {
-                let st = std::process::Command::new("taskkill").args(["/IM", proc_name, "/F"]).status()?;
+                use std::os::windows::process::CommandExt;
+                // CREATE_NO_WINDOW: the agent has no console, taskkill would open one
+                let st = std::process::Command::new("taskkill").args(["/IM", proc_name, "/F"]).creation_flags(0x0800_0000).status()?;
                 if !st.success() {
                     return Err(anyhow!("taskkill {proc_name} failed"));
                 }
@@ -149,6 +157,15 @@ pub fn run(op: &str, args: &Value) -> Result<()> {
         "media" => {
             let key = args.get("key").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("media: missing key"))?;
             media_key(key)
+        }
+        "monitor" => {
+            let which = args.get("monitor").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("monitor: missing monitor"))?;
+            let on = match args.get("state").and_then(|v| v.as_str()).unwrap_or("toggle") {
+                "on" | "enable" | "true" => Some(true),
+                "off" | "disable" | "false" => Some(false),
+                _ => None,
+            };
+            d200x_core::monitors::set(which, on).map(|_| ())
         }
         other => Err(anyhow!("system: unknown op {other}")),
     }
@@ -249,6 +266,9 @@ mod info {
             }
         }
         put("host", std::env::var("COMPUTERNAME").unwrap_or_default());
+        for mon in d200x_core::monitors::list().unwrap_or_default() {
+            put(&format!("monitor:{}", mon.id), if mon.active { "on" } else { "off" }.into());
+        }
         if let Some((vol, mute)) = volume() {
             put("volume", format!("{:.0}", vol * 100.0));
             put("mute", mute.to_string());

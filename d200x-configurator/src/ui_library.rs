@@ -236,6 +236,8 @@ fn system(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(6.0);
+    monitors(app, ui);
+    ui.add_space(6.0);
     ui.label(RichText::new("Media keys via the PC").strong());
     ui.horizontal_wrapped(|ui| {
         for (title, key, icon) in [("Play/Pause", "play_pause", "play-pause"), ("Next", "next", "skip-next"), ("Previous", "prev", "skip-previous"), ("Stop", "stop", "stop")] {
@@ -250,6 +252,62 @@ fn system(app: &mut App, ui: &mut egui::Ui) {
             assign_action(app, "HA", "home-assistant", "#1f6f8b", App::host("system", "url", json!({ "url": url })));
         }
     });
+}
+
+/// Enable / disable single monitors (attach or detach them from the desktop, like Win+P).
+fn monitors(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Monitors").strong());
+        if ui.small_button("Refresh").on_hover_text("read the connected monitors again").clicked() {
+            app.monitors = None;
+        }
+    });
+    let list = app.monitors.get_or_insert_with(|| d200x_core::monitors::list().map_err(|e| e.to_string())).clone();
+    let mons = match list {
+        Ok(v) if !v.is_empty() => v,
+        Ok(_) => {
+            ui.label(RichText::new("no monitors found").weak());
+            return;
+        }
+        Err(e) => {
+            ui.label(RichText::new(format!("! {e}")).color(egui::Color32::from_rgb(230, 70, 70)).small());
+            return;
+        }
+    };
+    ui.label(RichText::new("Turns a monitor off and on again as part of the desktop (windows move to the others). The key shows whether it is on.").weak().small());
+    let mut pick: Option<(d200x_core::monitors::Monitor, &str)> = None;
+    for m in &mons {
+        ui.horizontal(|ui| {
+            let state = if m.active { if m.primary { "on, main" } else { "on" } } else { "off" };
+            let hint = format!("{} ({state})
+id {}", m.title(), m.id);
+            let r = ui.add_sized([150.0, 44.0], egui::Button::new(RichText::new(format!("{}
+{state}", m.title())).size(13.0))).on_hover_text(format!("{hint}
+key toggles the monitor"));
+            if r.clicked() {
+                pick = Some((m.clone(), "toggle"));
+            }
+            if ui.add_sized([70.0, 44.0], egui::Button::new("On only")).on_hover_text(format!("{hint}
+key only turns it on")).clicked() {
+                pick = Some((m.clone(), "on"));
+            }
+            if ui.add_sized([70.0, 44.0], egui::Button::new("Off only")).on_hover_text(format!("{hint}
+key only turns it off")).clicked() {
+                pick = Some((m.clone(), "off"));
+            }
+        });
+    }
+    if let Some((m, op)) = pick {
+        let action = App::host("system", "monitor", json!({ "monitor": m.id, "state": op }));
+        let label: String = m.title().chars().take(10).collect();
+        if op == "toggle" && !matches!(app.sel, Sel::Knob(_)) {
+            let k = app.toggle_key(&label, &format!("system:monitor:{}", m.id), "monitor", "monitor-off", "#1f5f3a", action);
+            app.put_key(k);
+        } else {
+            let icon = if op == "off" { "monitor-off" } else { "monitor" };
+            assign_action(app, &label, icon, "#1f6f8b", action);
+        }
+    }
 }
 
 fn media(app: &mut App, ui: &mut egui::Ui) {

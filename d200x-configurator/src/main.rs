@@ -23,7 +23,7 @@ use eframe::egui::{self, Color32, RichText};
 use std::sync::atomic::Ordering;
 
 fn main() -> eframe::Result {
-    // sign-in autostart entry (app::set_autostart): start the agent hidden, no window
+    // sign-in entry of older versions (now migrated to start the agent directly): start the agent hidden
     if std::env::args().any(|a| a == "--start-agent") {
         if !app::agent_process_running() {
             if let Some(p) = agent_exe() {
@@ -99,7 +99,8 @@ impl eframe::App for App {
                     start_agent(self);
                 }
                 let mut auto = self.agent_autostart;
-                if ui.checkbox(&mut auto, "autostart").on_hover_text("start the agent when you sign in to Windows (no window)").changed() {
+                if ui.checkbox(&mut auto, "start at sign-in").on_hover_text("start the agent in the background when you sign in to Windows.
+Only the agent starts, not the configurator.").changed() {
                     match app::set_autostart(auto) {
                         Ok(()) => {
                             self.agent_autostart = auto;
