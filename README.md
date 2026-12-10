@@ -17,7 +17,7 @@ Open firmware and desktop software for the **Ulanzi D200X** stream deck. The dec
 - **Home Assistant, OBS, Spotify, Discord, media and system** plugins in the agent, plus an action library in the configurator for adding keys quickly. Icons come from Material Design Icons.
 - **Dimming and screen-off timers.** Per key, you can choose that a state change from outside, such as an alarm, wakes the deck.
 - **Full-screen effects, images and animations** on key presses.
-- **Optional ESP32 bridge:** a small Wi-Fi board inside the deck that runs the network plugins without the PC. See [esp32-bridge/README.md](esp32-bridge/README.md).
+- **Optional ESP32 bridge:** a small Wi-Fi board inside the deck that runs the network plugins without the PC. See [ESP32 bridge](#esp32-bridge-optional).
 - **AI assistant access:** the configurator includes an MCP server, so an assistant such as Claude Code can read and change your layout while you watch. See [Editing with an AI assistant](#editing-with-an-ai-assistant).
 
 ## Install
@@ -49,6 +49,56 @@ The image goes through Ulanzi's own updater into the app partition only. The boo
 In a clone of this repository, the configurator flashes the image built there instead (see [Building from source](#building-from-source)).
 
 To check what's installed, run `d200x-tool info`. It reports `"firmware":"deckd"` once deckd is running.
+
+### ESP32 bridge (optional)
+
+The bridge is a Seeed XIAO ESP32S3 wired to the deck's console UART inside the case. With it, the Home Assistant, MQTT, HTTP/UDP/Wake-on-LAN, OBS and Spotify keys work without the PC agent running. Keys that need the PC itself (programs, media, Discord, AgentDeck) still go through the agent. Everything works without the bridge, so skip this if you don't want to open the deck.
+
+**You need:**
+- a Seeed XIAO ESP32S3 (8 MB flash) with its U.FL antenna
+- 30 AWG wire, an SS14 or 1N5817 Schottky diode, Kapton tape
+- a soldering iron and a multimeter
+- the deckd firmware on the deck (see [Firmware on the deck](#firmware-on-the-deck))
+- a clone of this repository and [ESP-IDF v6.0.1](https://docs.espressif.com/projects/esp-idf/en/v6.0.1/esp32s3/get-started/windows-setup.html), installed to `C:\esp\v6.0.1\esp-idf`. The configurator looks there, or at `%IDF_PATH%`. The installer doesn't include the bridge firmware, so you build it yourself.
+
+**Steps:**
+
+1. **Flash the XIAO before wiring it.** Plug it into the PC by USB-C. In the configurator, open **ESP32 bridge…** and press **Build**, then **Flash over USB**. If the XIAO isn't found, hold BOOT, tap RESET, release BOOT and try again.
+   Without the configurator, in PowerShell from `esp32-bridge\`:
+   ```
+   . C:\esp\v6.0.1\esp-idf\export.ps1
+   idf.py build
+   idf.py -p COM<n> flash monitor
+   ```
+2. **Wire it into the deck.** Use four wires:
+
+   | Deck | XIAO |
+   |---|---|
+   | console TX (the pin next to `TP3`) | D0 |
+   | console RX (the far pin) | D1 |
+   | GND | GND |
+   | 5 V of `CN2`, through the diode (band toward the XIAO) | 5V |
+
+   - Leave the XIAO's 3V3, D6 and D7 unconnected.
+   - Before powering up, check with the multimeter that 5 V and GND aren't shorted.
+   - Plug in the antenna and stick it to a plastic wall of the case.
+   - Put Kapton tape under the XIAO.
+
+   [esp32-bridge/docs/WIRING.md](esp32-bridge/docs/WIRING.md) has the pin diagram and a staged bring-up that tests the receive line before the XIAO can drive the deck. Follow it for your first build.
+3. **Turn the link on.** Reassemble the deck and plug it in. In **ESP32 bridge…**:
+   - Tick **Bridge installed**. The deck saves it at once.
+   - Tick the plugins that should run on the bridge. Set them up in Agent settings first, because the bridge takes their settings from there.
+   - Enter your Wi-Fi name and password.
+   - Press **Send settings to the bridge**.
+4. **Check it.** Press **Check** in the same window. The status should show Wi-Fi connected and the plugins ready. The deck's status line shows `esp`, or `pc+esp` while the PC agent runs.
+
+**Updating the bridge:** after the first USB flash you don't need to open the deck again. Press **Build**, then **Update over Wi-Fi**. The deck passes the image to the bridge. If the new image fails, the bridge rolls back to the old one, and it keeps its settings either way. From the command line: `d200x-tool bridge-ota esp32-bridge\build\esp32-bridge.bin`. Allow `d200x-tool` through the Windows Firewall when Windows asks.
+
+**Turning it off:** untick **Bridge installed**. The deck closes the link, and all plugins run on the PC agent again.
+
+**More:**
+- [esp32-bridge/docs/WIRING.md](esp32-bridge/docs/WIRING.md): bridge config reference, routing between the bridge and the PC agent, troubleshooting
+- [esp32-bridge/docs/PLUGINS.md](esp32-bridge/docs/PLUGINS.md): adding integrations through the config alone
 
 ## Using the configurator
 
