@@ -278,17 +278,35 @@ fn firmware(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-fn run_flash(app: &mut App, which: &str) {
-    let Some(root) = repo_root() else {
-        app.set_status("repository (research/adb-install.ps1) not found next to the configurator", false);
-        return;
-    };
-    let image = if which == "stock" { root.join("research/stock-firmware/update_5.3.6_vendor.img") } else { root.join("d200x-device/image/out/update.img") };
-    if !image.exists() {
-        app.set_status(format!("image missing: {}", image.display()), false);
-        return;
+/// The install script and the image for `which` ("deckd" or "stock"): from a clone of the
+/// repository (the image built there), else the copies the installer put into `firmware\`.
+fn firmware_files(which: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    if let Some(root) = repo_root() {
+        let image = if which == "stock" { root.join("research/stock-firmware/update_5.3.6_vendor.img") } else { root.join("d200x-device/image/out/update.img") };
+        return Ok((root.join("research/adb-install.ps1"), image));
     }
-    let script = root.join("research/adb-install.ps1");
+    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("firmware"))).ok_or("install folder not found")?;
+    if which == "stock" {
+        // Ulanzi's image is not ours to ship; the deck keeps its own copy for recovery
+        return Err("to restore the Ulanzi firmware, hold the reset key while powering on the deck".into());
+    }
+    Ok((dir.join("adb-install.ps1"), dir.join("update.img")))
+}
+
+fn run_flash(app: &mut App, which: &str) {
+    let (script, image) = match firmware_files(which) {
+        Ok(f) => f,
+        Err(e) => {
+            app.set_status(e, false);
+            return;
+        }
+    };
+    for f in [&script, &image] {
+        if !f.exists() {
+            app.set_status(format!("missing: {}", f.display()), false);
+            return;
+        }
+    }
     let mut cmd = std::process::Command::new("powershell");
     cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg("-Image").arg(&image);
     if which != "stock" {

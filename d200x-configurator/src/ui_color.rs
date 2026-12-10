@@ -26,7 +26,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State { recent: None, open: None });
 
 fn colors_path() -> PathBuf {
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("d200x").join("colors.json")
+    crate::app::App::data_dir().join("colors.json")
 }
 
 fn load_recent() -> Vec<Color32> {

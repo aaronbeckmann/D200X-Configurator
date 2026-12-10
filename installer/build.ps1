@@ -1,7 +1,9 @@
 # Builds the Windows installer:
 #   dist\D200X-Configurator-<version>.msi        (per-user MSI)
 #   dist\D200X-Configurator-<version>-setup.exe  (setup program wrapping the MSI)
-# Needs Rust and the WiX toolset 5 (dotnet tool install --global wix --version 5.0.2).
+# Needs Rust (with the armv7-unknown-linux-musleabihf and -gnueabihf targets), WSL Ubuntu
+# with squashfs-tools for the firmware image, and the WiX toolset 5
+# (dotnet tool install --global wix --version 5.0.2).
 #
 # The programs are compiled into dist\target, so running development builds in
 # the crates' own target\release folders are not touched.
@@ -25,6 +27,18 @@ foreach ($crate in 'd200x-configurator', 'd200x-agent', 'd200x-tool') {
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $crate" }
 }
 $bin = Join-Path $targetDir 'release'
+
+# deckd firmware image from this version's sources: the installer ships it for
+# Firmware... > Install deckd to flash
+foreach ($crate in 'd200x-device\deckd', 'd200x-device\zkshim') {
+    Write-Host "building $crate..."
+    Push-Location $crate
+    try { cargo build --release; if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $crate" } } finally { Pop-Location }
+}
+Write-Host 'building the firmware image...'
+python -I d200x-device\image\mkimage.py
+if ($LASTEXITCODE -ne 0) { throw 'firmware image build failed' }
+$firmware = Join-Path $root 'd200x-device\image\out\update.img'
 
 if (-not (Test-Path 'assets\mdi\svg')) { throw 'assets\mdi\svg missing' }
 if (-not (Test-Path 'd200x-agent\bridge\node_modules')) {
@@ -54,7 +68,7 @@ $msi = Join-Path $dist "D200X-Configurator-$version.msi"
 $exe = Join-Path $dist "D200X-Configurator-$version-setup.exe"
 
 wix build installer\D200X.wxs -arch x64 -ext $utilExt `
-    -d "Version=$version" -d "UpgradeCode=$upgradeCode" -d "BinDir=$bin" -d "RootDir=$root" -o $msi
+    -d "Version=$version" -d "UpgradeCode=$upgradeCode" -d "BinDir=$bin" -d "RootDir=$root" -d "FirmwareImage=$firmware" -o $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
 
 wix build installer\Bundle.wxs -arch x64 -ext $balExt `

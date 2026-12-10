@@ -9,17 +9,25 @@
 #   flashes mtd3, verifies MD5 on read-back, reboots. Next boot loads our shim -> deckd.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File research\adb-install.ps1 [-Image <update.img>]
-#   default image: d200x-device\image\out\update.img (deckd)
+#   default image: d200x-device\image\out\update.img (deckd) in a clone of the repository,
+#   or update.img next to this script in an installed copy (<install folder>\firmware)
 #   to go back to stock: -Image "C:\Program Files (x86)\Ulanzi Studio\Ulanzi\UlanziDeck\defProfile\D200X\bin\02\01\update.img"
 #   (extract bin.zip first) or any vendor update.img for device code 0xaa550606.
 param([string]$Image = "", [string]$Serial = "")
 $adb = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Google.PlatformTools*\platform-tools\adb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 if (-not $adb) { $adb = "adb" }
 $root = Split-Path $PSScriptRoot -Parent
-$img = if ($Image) { $Image } else { Join-Path $root "d200x-device\image\out\update.img" }
-$tool = Join-Path $root "d200x-tool\target\debug\d200x-tool.exe"
-if (-not (Test-Path $img)) { Write-Host "build the image first (d200x-device\image\mkimage.py)"; exit 1 }
-$outRoot = Join-Path $PSScriptRoot "adb-install"
+# a clone of the repository keeps this script in research\, an installation in <install folder>\firmware\
+$inRepo = (Split-Path $PSScriptRoot -Leaf) -eq "research"
+$img = if ($Image) { $Image } elseif ($inRepo) { Join-Path $root "d200x-device\image\out\update.img" } else { Join-Path $PSScriptRoot "update.img" }
+$tool = @((Join-Path $root "d200x-tool\target\release\d200x-tool.exe"), (Join-Path $root "d200x-tool\target\debug\d200x-tool.exe"), (Join-Path $root "d200x-tool.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $tool) { $tool = "d200x-tool" }
+if (-not (Test-Path $img)) { Write-Host "firmware image not found: $img (in a clone: build it with d200x-device\image\mkimage.py)"; exit 1 }
+if (-not (Get-Command $adb -ErrorAction SilentlyContinue)) {
+  Write-Host "ADB not found. Install the Android platform tools, for example: winget install Google.PlatformTools"
+  exit 1
+}
+$outRoot = if ($inRepo) { Join-Path $PSScriptRoot "adb-install" } else { Join-Path $env:TEMP "d200x-firmware" }
 New-Item -ItemType Directory -Force $outRoot | Out-Null
 $ts = Get-Date -Format 'yyyyMMdd_HHmmss'
 $out = Join-Path $outRoot $ts

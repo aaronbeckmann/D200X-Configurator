@@ -35,6 +35,10 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1360.0, 860.0]).with_min_inner_size([1000.0, 680.0]).with_title("D200X Configurator"),
+        // window size, position and maximized state come back at the next start (the size above
+        // is the first-start default); stored next to the configuration
+        persist_window: true,
+        persistence_path: Some(App::local_config_path().with_file_name("window.ron")),
         ..Default::default()
     };
     eframe::run_native(
@@ -56,12 +60,17 @@ impl eframe::App for App {
         self.save_local();
     }
 
+    /// Only the native window is restored, not egui's widget memory (open sections, scroll positions).
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_connect();
         mcp::run_pending(self);
         ui_library::poll_spotify_login(self);
         ui_color::finish_closed_picker(ctx);
-        // eframe's own storage is not enabled: keep the local copy fresh while editing and on close
+        // eframe's storage only holds the window: keep the local config copy fresh while editing and on close
         if (self.dirty && self.last_autosave.elapsed() > std::time::Duration::from_secs(3)) || ctx.input(|i| i.viewport().close_requested()) {
             self.save_local();
             self.last_autosave = std::time::Instant::now();
@@ -167,7 +176,8 @@ Only the agent starts, not the configurator.").changed() {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&self.status).color(if self.status_ok { Color32::LIGHT_GREEN } else { Color32::from_gray(190) }));
                 if !self.device_info.is_empty() {
-                    ui.label(RichText::new(format!("  {}", short_info(&self.device_info))).weak().small());
+                    let (info, serial) = short_info(&self.device_info);
+                    ui.label(RichText::new(format!("  {info}")).weak().small()).on_hover_text(format!("serial {serial}"));
                 }
                 match &self.mcp {
                     Some(m) => ui.label(RichText::new(format!("  MCP :{}", m.port)).weak().small()).on_hover_text(format!("An assistant can read and edit this configuration through http://127.0.0.1:{}/mcp (this computer only). Its changes show up here and are saved to the deck like yours.", m.port)),
@@ -277,9 +287,10 @@ Only the agent starts, not the configurator.").changed() {
     }
 }
 
-fn short_info(info: &str) -> String {
+/// Firmware and version for the status line; the serial number only on hover (screenshots).
+fn short_info(info: &str) -> (String, String) {
     let get = |k: &str| info.split(&format!("\"{k}\":\"")).nth(1).and_then(|r| r.split('"').next()).unwrap_or("").to_string();
-    format!("{} {} | serial {}", get("firmware"), get("Dversion"), get("SerialNumber"))
+    (format!("{} {}", get("firmware"), get("Dversion")), get("SerialNumber"))
 }
 
 /// Start the agent without a console window.

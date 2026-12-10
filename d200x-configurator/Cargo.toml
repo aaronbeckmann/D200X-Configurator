@@ -9,7 +9,7 @@ description = "Desktop configurator for the Ulanzi D200X running the deckd open 
 d200x-core = { path = "../d200x-core" }
 deck-config = { path = "../deck-config" }
 deck-icons = { path = "../deck-icons" }
-eframe = "0.31"
+eframe = { version = "0.31", features = ["persistence"] }
 egui = "0.31"
 rfd = "0.15"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

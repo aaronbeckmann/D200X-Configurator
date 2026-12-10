@@ -1232,7 +1232,7 @@ fn states_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
         });
         ui.end_row();
         field(ui, "Wake", "When a state change from outside (light switched, call muted, ...) gives this key another look while it is on the shown page, the deck comes back to full brightness, like a key press. A label value alone (CPU, time) does not wake it.");
-        changed |= ui.checkbox(&mut key.wake, "State / look change \u{2192} full brightness").changed();
+        changed |= ui.checkbox(&mut key.wake, "State / look change -> full brightness").changed();
         ui.end_row();
     });
 

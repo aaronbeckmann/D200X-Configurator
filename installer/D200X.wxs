@@ -1,8 +1,9 @@
 <!--
   Per-user MSI (no admin rights): installs the configurator, the PC agent and
   the CLI tool to %LOCALAPPDATA%\Programs\D200X Configurator, together with the
-  MDI icon set (assets\mdi) and the agent's Node bridge (bridge\), which the
-  programs look up next to their exe. Built by installer\build.ps1.
+  MDI icon set (assets\mdi), the agent's Node bridge (bridge\) and the deckd
+  firmware image with its install script (firmware\), which the programs look up
+  next to their exe. Built by installer\build.ps1.
 
   UpgradeCode must never change: it lets new versions replace old ones.
   User data in %APPDATA%\d200x (config, agent.json, icons) is left alone.
@@ -33,6 +34,7 @@
             </Directory>
           </Directory>
           <Directory Id="BRIDGEDIR" Name="bridge" />
+          <Directory Id="FIRMWAREDIR" Name="firmware" />
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -41,6 +43,7 @@
       <ComponentGroupRef Id="Programs" />
       <ComponentGroupRef Id="MdiIcons" />
       <ComponentGroupRef Id="AgentBridge" />
+      <ComponentGroupRef Id="Firmware" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
@@ -83,6 +86,17 @@
     <!-- Node bridge for the official AgentDeck tiles (needs Node.js installed) -->
     <ComponentGroup Id="AgentBridge">
       <Files Directory="BRIDGEDIR" Include="$(var.RootDir)\d200x-agent\bridge\**" />
+    </ComponentGroup>
+
+    <!-- deckd firmware for Firmware... > Install deckd to flash (built by build.ps1 from this
+         version's sources) and the script that installs it through ADB -->
+    <ComponentGroup Id="Firmware" Directory="FIRMWAREDIR">
+      <Component Id="FirmwareImage" Guid="3D8A5C17-B26E-4F91-A0C4-7E5B9D1F2A68">
+        <File Id="FirmwareImg" Source="$(var.FirmwareImage)" Name="update.img" />
+        <File Id="FirmwareScript" Source="$(var.RootDir)\research\adb-install.ps1" Name="adb-install.ps1" />
+        <RegistryValue Root="HKCU" Key="Software\D200X Configurator" Name="firmware" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveFirmwareDir" On="uninstall" />
+      </Component>
     </ComponentGroup>
 
     <StandardDirectory Id="ProgramMenuFolder">

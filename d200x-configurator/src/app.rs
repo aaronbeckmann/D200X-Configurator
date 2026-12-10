@@ -180,7 +180,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let cfg = Config::default_config();
         let page = cfg.home.clone();
-        let icon_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("d200x").join("icons");
+        let icon_dir = Self::data_dir().join("icons");
         let _ = std::fs::create_dir_all(&icon_dir);
         let mut app = App {
             cfg,
@@ -272,9 +272,18 @@ impl App {
         app
     }
 
+    /// Folder of the configurator's own files (layout copy, icons, colour swatches, window state):
+    /// `%APPDATA%\d200x`, or `D200X_CONFIG_DIR` to run a separate layout (a demo, a second deck).
+    pub fn data_dir() -> PathBuf {
+        match std::env::var_os("D200X_CONFIG_DIR").filter(|d| !d.is_empty()) {
+            Some(d) => PathBuf::from(d),
+            None => dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("d200x"),
+        }
+    }
+
     /// Local copy of the deck configuration, restored at the next start.
     pub fn local_config_path() -> PathBuf {
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("d200x").join("config.json")
+        Self::data_dir().join("config.json")
     }
 
     /// Restore the last session's configuration; false when there is none.
