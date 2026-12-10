@@ -99,6 +99,9 @@ struct App {
     calibrate: bool,
     /// Agent-fed states.
     states: std::collections::HashMap<String, String>,
+    /// A state update changed the look of a visible key that has `wake` set: the main loop
+    /// restores full brightness and restarts the dim timer.
+    wake: bool,
     /// The agent on each link, by `link_index`.
     agents: [Option<AgentInfo>; 2],
     uart: SerialLink,
@@ -723,6 +726,7 @@ impl App {
                 // partial state map
                 if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(&msg.payload) {
                     let mut app_changed: Option<String> = None;
+                    let looks_before = self.cfg.any_wake_key().then(|| self.cfg.look_signature(&self.page, &self.states));
                     for (k, v) in map {
                         if !self.accepts_state(&k, link) {
                             continue;
@@ -739,6 +743,9 @@ impl App {
                         }
                         self.states.insert(k, s);
                         self.dirty = true;
+                    }
+                    if looks_before.is_some_and(|b| b != self.cfg.look_signature(&self.page, &self.states)) {
+                        self.wake = true;
                     }
                     if let Some(app) = app_changed {
                         self.auto_switch(&app);
@@ -917,6 +924,7 @@ fn main() {
         usb_ready: false,
         calibrate: false,
         states: std::collections::HashMap::new(),
+        wake: false,
         agents: [None, None],
         uart: SerialLink::closed(),
         uart_baud: 0,
@@ -1072,6 +1080,15 @@ fn main() {
             if stats != uart_stats {
                 uart_stats = stats;
                 app.log.trace(&format!("uart: {} bad frames, {} dropped; {}", stats.0, stats.1, uart::counters()));
+            }
+        }
+        if std::mem::take(&mut app.wake) {
+            // a look changed from outside: same as input, full brightness and a fresh dim timer
+            last_input = Instant::now();
+            if power_state != 0 {
+                set_brightness(app.cfg.brightness);
+                power_state = 0;
+                app.dirty = true;
             }
         }
         app.run_macro_steps();

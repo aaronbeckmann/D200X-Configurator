@@ -111,6 +111,11 @@ pub struct App {
     pub states_ui: crate::ui_states::StateExplorer,
     pub mc_filter: String,
     pub new_rule: String,
+    /// Page rename field: the text being typed, and the page it was started for.
+    pub rename_buf: String,
+    pub rename_for: String,
+    /// MCP server for an assistant (None: port taken).
+    pub mcp: Option<crate::mcp::Link>,
     pub text_buf: String,
     pub thumbs: HashMap<String, egui::TextureHandle>,
     pub pending_connect: Option<Arc<Mutex<Option<Result<String, String>>>>>,
@@ -228,6 +233,9 @@ impl App {
             states_ui: Default::default(),
             mc_filter: String::new(),
             new_rule: String::new(),
+            rename_buf: String::new(),
+            rename_for: String::new(),
+            mcp: crate::mcp::start(cc.egui_ctx.clone()),
             text_buf: String::new(),
             thumbs: HashMap::new(),
             pending_connect: None,
@@ -707,19 +715,19 @@ impl App {
         let mut looks = BTreeMap::new();
         looks.insert("true|on|playing|recording".into(), Look { icon: on, color: Some(on_color.into()), ..Default::default() });
         looks.insert("*".into(), Look { icon: off.clone(), color: Some("#1c2b3a".into()), ..Default::default() });
-        KeyDef { label: label.into(), icon: off, color: Some("#1c2b3a".into()), text_color: None, action, state: Some(state.into()), looks, value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None }
+        KeyDef { label: label.into(), icon: off, color: Some("#1c2b3a".into()), text_color: None, action, state: Some(state.into()), looks, value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false }
     }
 
     /// A simple action key with one icon.
     pub fn action_key(&mut self, label: &str, icon: &str, color: &str, action: Action) -> KeyDef {
         let file = self.mdi_icon(icon, "#ffffff");
-        KeyDef { label: label.into(), icon: file, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None }
+        KeyDef { label: label.into(), icon: file, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false }
     }
 
     /// A key with a Minecraft item icon.
     pub fn mc_key(&mut self, label: &str, item: &str, color: &str, action: Action) -> KeyDef {
         let file = self.mc_icon(item);
-        KeyDef { label: label.into(), icon: file, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None }
+        KeyDef { label: label.into(), icon: file, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false }
     }
 
     pub fn host(plugin: &str, op: &str, args: serde_json::Value) -> Action {

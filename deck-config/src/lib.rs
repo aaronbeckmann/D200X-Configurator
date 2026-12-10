@@ -232,6 +232,11 @@ pub struct KeyDef {
     /// back to the key's base icon/colour/label.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub looks: BTreeMap<String, Look>,
+    /// A state update from outside that switches this key to another look counts as activity:
+    /// a dimmed or dark deck comes back to full brightness (only while the key is visible, or
+    /// when its look sets the deck background).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wake: bool,
     /// Name of a state whose value is shown as the label (sensor readings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
@@ -458,13 +463,18 @@ pub fn rule_matches(rule: &str, value: &str) -> bool {
 
 /// Pick the look for a state value: exact rules first, then comparisons, `*` last.
 pub fn pick_look<'a>(looks: &'a BTreeMap<String, Look>, value: &str) -> Option<&'a Look> {
-    if let Some(l) = looks.iter().find(|(k, _)| !k.starts_with(['>', '<', '=', '~', '*']) && !k.contains("..") && !k.contains('|') && rule_matches(k, value)) {
-        return Some(l.1);
+    pick_look_rule(looks, value).and_then(|r| looks.get(r))
+}
+
+/// The rule (key of `looks`) that `pick_look` uses for a value.
+pub fn pick_look_rule<'a>(looks: &'a BTreeMap<String, Look>, value: &str) -> Option<&'a str> {
+    if let Some((k, _)) = looks.iter().find(|(k, _)| !k.starts_with(['>', '<', '=', '~', '*']) && !k.contains("..") && !k.contains('|') && rule_matches(k, value)) {
+        return Some(k);
     }
-    if let Some(l) = looks.iter().find(|(k, _)| k.as_str() != "*" && rule_matches(k, value)) {
-        return Some(l.1);
+    if let Some((k, _)) = looks.iter().find(|(k, _)| k.as_str() != "*" && rule_matches(k, value)) {
+        return Some(k);
     }
-    looks.get("*")
+    looks.get_key_value("*").map(|(k, _)| k.as_str())
 }
 
 impl Config {
@@ -484,6 +494,57 @@ impl Config {
             }
         }
         None
+    }
+
+    /// Which look every `wake` key has right now: those on page `shown`, and those elsewhere
+    /// whose looks set the deck background. Two different results mean such a key visibly
+    /// changed; plain values (CPU load, titles) are not part of it.
+    pub fn look_signature(&self, shown: &str, states: &std::collections::HashMap<String, String>) -> Vec<Option<String>> {
+        self.pages
+            .iter()
+            .flat_map(|(name, p)| {
+                let on_shown = name == shown;
+                p.keys.values().filter(move |k| k.wake && !k.looks.is_empty() && (on_shown || k.looks.values().any(|l| l.background.as_deref().is_some_and(|b| !b.trim().is_empty()))))
+            })
+            .map(|k| k.state.as_deref().and_then(|s| states.get(s)).and_then(|val| pick_look_rule(&k.looks, val)).map(str::to_string))
+            .collect()
+    }
+
+    /// Rename page `old` to `new`: page order, home and every page action that leads to it
+    /// (keys, knobs, side buttons, macros, fallbacks) follow. False when `new` is empty or taken.
+    pub fn rename_page(&mut self, old: &str, new: &str) -> bool {
+        if new.is_empty() || new == old || self.pages.contains_key(new) || !self.pages.contains_key(old) {
+            return false;
+        }
+        fn walk(v: &mut serde_json::Value, old: &str, new: &str) {
+            match v {
+                serde_json::Value::Object(m) => {
+                    if m.get("type").and_then(|t| t.as_str()) == Some("page") && m.get("page").and_then(|p| p.as_str()) == Some(old) {
+                        m.insert("page".into(), new.into());
+                    }
+                    m.values_mut().for_each(|x| walk(x, old, new));
+                }
+                serde_json::Value::Array(a) => a.iter_mut().for_each(|x| walk(x, old, new)),
+                _ => {}
+            }
+        }
+        let order = self.order();
+        let Ok(mut v) = serde_json::to_value(&*self) else { return false };
+        walk(&mut v, old, new);
+        let Ok(mut cfg) = serde_json::from_value::<Config>(v) else { return false };
+        let page = cfg.pages.remove(old).unwrap();
+        cfg.pages.insert(new.to_string(), page);
+        cfg.page_order = order.into_iter().map(|p| if p == old { new.to_string() } else { p }).collect();
+        if cfg.home == old {
+            cfg.home = new.to_string();
+        }
+        *self = cfg;
+        true
+    }
+
+    /// Whether any key asks to wake the deck on a look change.
+    pub fn any_wake_key(&self) -> bool {
+        self.pages.values().any(|p| p.keys.values().any(|k| k.wake))
     }
 
     /// All state names the agent should feed (states and values of every key).
@@ -720,6 +781,9 @@ pub fn plugin_of_state(state: &str) -> &str {
     }
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
 fn default_version() -> u32 {
     1
 }
@@ -765,7 +829,7 @@ impl Config {
             ("13", "deckd 0.1  standalone", "#1c2b3a", Action::None),
         ];
         for (slot, label, color, action) in defs {
-            keys.insert(slot.into(), KeyDef { label: label.into(), icon: None, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None });
+            keys.insert(slot.into(), KeyDef { label: label.into(), icon: None, color: Some(color.into()), text_color: None, action, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false });
         }
         let knobs = vec![
             KnobDef {
@@ -813,10 +877,11 @@ impl Config {
                     align: None,
                     valign: None,
                     font: None,
+                    wake: false,
                 },
             );
         }
-        keys2.insert("13".into(), KeyDef { label: "Back".into(), icon: None, color: Some("#8e44ad".into()), text_color: None, action: Action::Page { page: "main".into() }, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None });
+        keys2.insert("13".into(), KeyDef { label: "Back".into(), icon: None, color: Some("#8e44ad".into()), text_color: None, action: Action::Page { page: "main".into() }, state: None, looks: BTreeMap::new(), value: None, progress: None, tile: None, effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false });
         pages.insert("two".into(), Page { keys: keys2, knobs, background: None, app: None });
         Config {
             layout: Layout::default(),
@@ -874,6 +939,8 @@ mod tests {
         assert_eq!(pick_look(&looks, "on").unwrap().label.as_deref(), Some("on"));
         assert_eq!(pick_look(&looks, "30").unwrap().label.as_deref(), Some("hot"));
         assert_eq!(pick_look(&looks, "10").unwrap().label.as_deref(), Some("default"));
+        assert_eq!(pick_look_rule(&looks, "on"), Some("on"));
+        assert_eq!(pick_look_rule(&looks, "10"), Some("*"));
     }
 
     #[test]
@@ -989,6 +1056,65 @@ mod tests {
         assert_eq!(cfg.state_background("b", &st).as_deref(), Some("#203040"));
         st.insert("y".to_string(), "off".to_string());
         assert_eq!(cfg.state_background("b", &st).as_deref(), Some("bg-x.png"));
+    }
+
+    #[test]
+    fn renaming_a_page_follows_its_links() {
+        let mut cfg = Config::default_config();
+        cfg.side_left = Action::Page { page: "two".into() };
+        assert!(!cfg.rename_page("two", "main"));
+        assert!(!cfg.rename_page("two", ""));
+        assert!(cfg.rename_page("two", "Fkeys"));
+        assert!(cfg.pages.contains_key("Fkeys") && !cfg.pages.contains_key("two"));
+        assert_eq!(cfg.order(), vec!["main".to_string(), "Fkeys".to_string()]);
+        assert!(matches!(&cfg.side_left, Action::Page { page } if page == "Fkeys"));
+        assert!(matches!(&cfg.pages["main"].keys["12"].action, Action::Page { page } if page == "Fkeys"));
+        assert!(cfg.rename_page("main", "Start"));
+        assert_eq!(cfg.home, "Start");
+        assert!(matches!(&cfg.pages["Fkeys"].keys["13"].action, Action::Page { page } if page == "Start"));
+    }
+
+    #[test]
+    fn only_wake_keys_wake_the_deck() {
+        let key = |state: &str, wake: bool, bg: Option<&str>| {
+            let mut looks = BTreeMap::new();
+            looks.insert("on".to_string(), Look { background: bg.map(str::to_string), ..Default::default() });
+            looks.insert("*".to_string(), Look::default());
+            KeyDef { state: Some(state.into()), looks, wake, ..Default::default() }
+        };
+        let mut a = Page::default();
+        a.keys.insert("0".into(), key("quiet", false, None));
+        a.keys.insert("1".into(), key("loud", true, None));
+        let mut b = Page::default();
+        b.keys.insert("0".into(), key("hidden", true, None));
+        b.keys.insert("1".into(), key("bg", true, Some("#102030")));
+        let mut pages = BTreeMap::new();
+        pages.insert("a".to_string(), a);
+        pages.insert("b".to_string(), b);
+        let cfg: Config = serde_json::from_value(serde_json::json!({ "pages": {} })).unwrap();
+        let cfg = Config { pages, ..cfg };
+        assert!(cfg.any_wake_key());
+        let mut st = std::collections::HashMap::new();
+        let changed = |st: &std::collections::HashMap<String, String>, k: &str| {
+            let before = cfg.look_signature("a", st);
+            let mut after = st.clone();
+            after.insert(k.to_string(), "on".to_string());
+            before != cfg.look_signature("a", &after)
+        };
+        assert!(!changed(&st, "quiet"));
+        assert!(changed(&st, "loud"));
+        assert!(!changed(&st, "hidden"));
+        assert!(changed(&st, "bg"));
+        // a new value that keeps the same look (both fall under *) does not wake
+        st.insert("loud".to_string(), "off".to_string());
+        let before = cfg.look_signature("a", &st);
+        st.insert("loud".to_string(), "dim".to_string());
+        assert_eq!(before, cfg.look_signature("a", &st));
+        // round trip: the flag is stored on the key, and left out when off
+        let json = serde_json::to_string(&cfg.pages["a"].keys["0"]).unwrap();
+        assert!(!json.contains("wake"));
+        let json = serde_json::to_string(&cfg.pages["a"].keys["1"]).unwrap();
+        assert!(json.contains("\"wake\":true"));
     }
 
     #[test]

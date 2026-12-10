@@ -215,6 +215,7 @@ pub fn toggle_key(e: &Entity) -> Result<KeyDef> {
         align: None,
         valign: None,
         font: None,
+        wake: false,
     })
 }
 
@@ -239,6 +240,7 @@ pub fn sensor_key(e: &Entity) -> Result<KeyDef> {
         align: None,
         valign: None,
         font: None,
+        wake: false,
     })
 }
 
@@ -306,6 +308,7 @@ pub fn toggle_key_local(app: &mut crate::app::App, e: &Entity) -> Result<KeyDef>
         align: None,
         valign: None,
         font: None,
+        wake: false,
     })
 }
 
@@ -329,5 +332,6 @@ pub fn sensor_key_local(app: &mut crate::app::App, e: &Entity) -> Result<KeyDef>
         align: None,
         valign: None,
         font: None,
+        wake: false,
     })
 }

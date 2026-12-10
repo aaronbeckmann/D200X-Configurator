@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "d200x-configurator": {
+      "type": "http",
+      "url": "http://127.0.0.1:9131/mcp"
+    }
+  }
+}

@@ -689,7 +689,7 @@ fn agentdeck(app: &mut App, ui: &mut egui::Ui) {
             let name = "agentdeck".to_string();
             let mut page = deck_config::Page::default();
             for i in 0..14 {
-                let mut k = KeyDef { label: String::new(), icon: None, color: Some("#000000".into()), text_color: None, action: App::host("agentdeck", "key", json!({ "key": i })), state: None, looks: std::collections::BTreeMap::new(), value: None, progress: None, tile: Some(format!("agentdeck:k{i}")), effect: None, color_state: None, font_size: None, align: None, valign: None, font: None };
+                let mut k = KeyDef { label: String::new(), icon: None, color: Some("#000000".into()), text_color: None, action: App::host("agentdeck", "key", json!({ "key": i })), state: None, looks: std::collections::BTreeMap::new(), value: None, progress: None, tile: Some(format!("agentdeck:k{i}")), effect: None, color_state: None, font_size: None, align: None, valign: None, font: None, wake: false };
                 k.label = String::new();
                 page.keys.insert(i.to_string(), k);
             }

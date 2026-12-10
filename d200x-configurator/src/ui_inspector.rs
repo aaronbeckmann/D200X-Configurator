@@ -1231,6 +1231,9 @@ fn states_editor(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
             changed |= state_field(ui, &mut key.value, "ha:sensor.temp:text", 200.0, StateField::Label, key.state.as_deref(), &mut pick);
         });
         ui.end_row();
+        field(ui, "Wake", "When a state change from outside (light switched, call muted, ...) gives this key another look while it is on the shown page, the deck comes back to full brightness, like a key press. A label value alone (CPU, time) does not wake it.");
+        changed |= ui.checkbox(&mut key.wake, "State / look change \u{2192} full brightness").changed();
+        ui.end_row();
     });
 
     ui.add_space(6.0);

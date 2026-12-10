@@ -7,6 +7,7 @@
 mod app;
 mod ha;
 mod integrations;
+mod mcp;
 mod presets;
 mod states;
 mod ui_canvas;
@@ -57,6 +58,7 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_connect();
+        mcp::run_pending(self);
         ui_library::poll_spotify_login(self);
         ui_color::finish_closed_picker(ctx);
         // eframe's own storage is not enabled: keep the local copy fresh while editing and on close
@@ -167,6 +169,10 @@ Only the agent starts, not the configurator.").changed() {
                 if !self.device_info.is_empty() {
                     ui.label(RichText::new(format!("  {}", short_info(&self.device_info))).weak().small());
                 }
+                match &self.mcp {
+                    Some(m) => ui.label(RichText::new(format!("  MCP :{}", m.port)).weak().small()).on_hover_text(format!("An assistant can read and edit this configuration through http://127.0.0.1:{}/mcp (this computer only). Its changes show up here and are saved to the deck like yours.", m.port)),
+                    None => ui.label(RichText::new("  MCP off").weak().small()).on_hover_text("The MCP port is in use (another configurator running?)"),
+                };
             });
             ui.add_space(2.0);
         });
@@ -209,18 +215,19 @@ Only the agent starts, not the configurator.").changed() {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label("rename");
-                let mut name = self.page.clone();
-                let resp = ui.add(egui::TextEdit::singleline(&mut name).desired_width(100.0));
-                if resp.lost_focus() && name != self.page && !name.trim().is_empty() && !self.cfg.pages.contains_key(&name) {
-                    if let Some(p) = self.cfg.pages.remove(&self.page) {
-                        self.cfg.pages.insert(name.clone(), p);
-                        let old = self.page.clone();
-                        self.cfg.page_order = self.cfg.order().into_iter().map(|x| if x == old { name.clone() } else { x }).collect();
-                        if self.cfg.home == old {
-                            self.cfg.home = name.clone();
-                        }
+                // the typed text lives across frames; it follows the page only while not being edited
+                if self.rename_for != self.page {
+                    self.rename_for = self.page.clone();
+                    self.rename_buf = self.page.clone();
+                }
+                let resp = ui.add(egui::TextEdit::singleline(&mut self.rename_buf).desired_width(100.0));
+                if resp.lost_focus() {
+                    let name = self.rename_buf.trim().to_string();
+                    if self.cfg.rename_page(&self.page, &name) {
                         self.page = name;
                         self.dirty = true;
+                    } else {
+                        self.rename_buf = self.page.clone();
                     }
                 }
             });
